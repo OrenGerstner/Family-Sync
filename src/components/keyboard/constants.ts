@@ -1,0 +1,1 @@
+export const KEYBOARD_HEIGHT = 220

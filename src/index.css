@@ -1,0 +1,25 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #root {
+  height: 100%;
+}
+
+body {
+  @apply bg-kiosk-bg text-kiosk-text antialiased;
+  overscroll-behavior: none;
+}
+
+/* Prevent iOS callout/selection chrome from breaking the kiosk feel */
+.kiosk-root {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.kiosk-root input,
+.kiosk-root textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
