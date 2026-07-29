@@ -24,7 +24,12 @@ export function ScheduleViewer({ selectedDate }: { selectedDate: DateTime }) {
         <ParallelCalendar selectedDate={selectedDate} />
       </div>
       {addOpen && (
-        <AddActivityModal source="kiosk" createdByProfileId={activeKioskProfileId} onClose={() => setAddOpen(false)} />
+        <AddActivityModal
+          source="kiosk"
+          createdByProfileId={activeKioskProfileId}
+          defaultDate={selectedDate.toISODate()!}
+          onClose={() => setAddOpen(false)}
+        />
       )}
     </div>
   )

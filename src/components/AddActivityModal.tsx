@@ -38,7 +38,8 @@ export function AddActivityModal({
   onClose,
   createdByProfileId,
   editingAppEventId,
-  prefill
+  prefill,
+  defaultDate
 }: {
   source: EventSource
   onClose: () => void
@@ -53,6 +54,11 @@ export function AddActivityModal({
   /** Initial field values for a freshly-opened create modal (e.g. clicking
    * an empty calendar cell). Ignored when editingAppEventId is set. */
   prefill?: ActivityPrefill
+  /** Default date when opened without a cell-click prefill (e.g. the
+   * toolbar "+ Add Activity" button) -- lets the kiosk default to whichever
+   * day is currently being viewed instead of always today. Ignored when
+   * prefill or editingAppEventId is set. */
+  defaultDate?: string
 }) {
   const isEditing = !!editingAppEventId
   const { household, profiles } = useHousehold()
@@ -65,7 +71,8 @@ export function AddActivityModal({
   const [activityType, setActivityType] = useState<ActivityType>(prefill?.activityType ?? 'family')
   const [title, setTitle] = useState('')
   const [notes, setNotes] = useState('')
-  const [date, setDate] = useState(() => prefill?.date ?? DateTime.now().setZone(timezone).toISODate()!)
+  const [location, setLocation] = useState('')
+  const [date, setDate] = useState(() => prefill?.date ?? defaultDate ?? DateTime.now().setZone(timezone).toISODate()!)
   const [startTime, setStartTime] = useState(prefill?.startTime ?? '09:00')
   const [endTime, setEndTime] = useState(prefill?.endTime ?? '10:00')
   const [assignedIds, setAssignedIds] = useState<string[]>(() => (prefill ? [prefill.assignedProfileId] : []))
@@ -84,6 +91,7 @@ export function AddActivityModal({
     setActivityType(existingEvent.activity_type as ActivityType)
     setTitle(existingEvent.title)
     setNotes(existingEvent.description ?? '')
+    setLocation(existingEvent.location ?? '')
     setDate(startDt.toISODate() ?? '')
     setStartTime(startDt.toFormat('HH:mm'))
     setEndTime(endDt.toFormat('HH:mm'))
@@ -211,6 +219,7 @@ export function AddActivityModal({
           id: editingAppEventId!,
           title: title.trim(),
           description: notes.trim() || null,
+          location: location.trim() || null,
           activityType,
           assignedProfileIds: assignedIds,
           targetCalendarId: resolution.primaryCalendarId,
@@ -224,7 +233,7 @@ export function AddActivityModal({
           householdId: household!.id,
           title: title.trim(),
           description: notes.trim() || null,
-          location: null,
+          location: location.trim() || null,
           activityType,
           assignedProfileIds: assignedIds,
           targetCalendarId: resolution.primaryCalendarId,
@@ -297,6 +306,17 @@ export function AddActivityModal({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Activity title"
+              className={inputClass}
+            />
+          )}
+
+          {isKiosk ? (
+            <KioskTextField value={location} onChange={setLocation} placeholder="Location (optional)" className={inputClass} />
+          ) : (
+            <input
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              placeholder="Location (optional)"
               className={inputClass}
             />
           )}

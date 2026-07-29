@@ -47,10 +47,10 @@ export function VirtualKeyboard() {
 
   return (
     <div
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-kiosk-border bg-kiosk-surface px-2 py-2 shadow-2xl"
+      className="fixed inset-x-0 bottom-0 z-40 flex flex-col border-t border-kiosk-border bg-kiosk-surface px-2 py-2 shadow-2xl"
       style={{ height: KEYBOARD_HEIGHT }}
     >
-      <div className="mb-1 flex items-center justify-between px-1">
+      <div className="mb-1 flex shrink-0 items-center justify-between px-1">
         <span className="text-kiosk-xs text-kiosk-textMuted">
           {activeField ? 'Typing…' : 'No field selected'}
         </span>
@@ -64,14 +64,14 @@ export function VirtualKeyboard() {
         </div>
       </div>
 
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-1 flex-col gap-1.5">
         {rows.map((row, i) => (
-          <div key={i} className="flex justify-center gap-1">
+          <div key={i} className="flex flex-1 justify-center gap-1.5">
             {row.map((key) => (
               <button
                 key={key}
                 onClick={() => typeChar(key)}
-                className="h-9 flex-1 max-w-[2.4rem] rounded-md bg-kiosk-surfaceAlt text-sm font-medium active:bg-kiosk-border"
+                className="h-full flex-1 max-w-[4.5rem] rounded-md bg-kiosk-surfaceAlt text-xl font-medium active:bg-kiosk-border"
               >
                 {shift && mode === 'letters' ? key.toUpperCase() : key}
               </button>
@@ -79,35 +79,35 @@ export function VirtualKeyboard() {
             {mode === 'letters' && i === 2 && (
               <button
                 onClick={() => setShift((v) => !v)}
-                className={`h-9 flex-1 max-w-[3.2rem] rounded-md text-sm font-medium ${shift ? 'bg-sky-600' : 'bg-kiosk-surfaceAlt'}`}
+                className={`h-full flex-1 max-w-[6rem] rounded-md text-xl font-medium ${shift ? 'bg-sky-600' : 'bg-kiosk-surfaceAlt'}`}
               >
                 ⇧
               </button>
             )}
             {mode === 'letters' && i === 2 && (
-              <button onClick={backspace} className="h-9 flex-1 max-w-[3.2rem] rounded-md bg-kiosk-surfaceAlt text-sm font-medium">
+              <button onClick={backspace} className="h-full flex-1 max-w-[6rem] rounded-md bg-kiosk-surfaceAlt text-xl font-medium">
                 ⌫
               </button>
             )}
             {mode === 'symbols' && i === 2 && (
-              <button onClick={backspace} className="h-9 flex-1 max-w-[3.2rem] rounded-md bg-kiosk-surfaceAlt text-sm font-medium">
+              <button onClick={backspace} className="h-full flex-1 max-w-[6rem] rounded-md bg-kiosk-surfaceAlt text-xl font-medium">
                 ⌫
               </button>
             )}
           </div>
         ))}
 
-        <div className="flex justify-center gap-1">
+        <div className="flex flex-1 justify-center gap-1.5">
           <button
             onClick={() => setMode(mode === 'letters' ? 'symbols' : 'letters')}
-            className="h-9 w-16 rounded-md bg-kiosk-surfaceAlt text-xs font-medium"
+            className="h-full w-24 rounded-md bg-kiosk-surfaceAlt text-base font-medium"
           >
             {mode === 'letters' ? '123' : 'ABC'}
           </button>
-          <button onClick={space} className="h-9 flex-1 rounded-md bg-kiosk-surfaceAlt text-sm font-medium">
+          <button onClick={space} className="h-full flex-1 rounded-md bg-kiosk-surfaceAlt text-lg font-medium">
             Space
           </button>
-          <button onClick={hide} className="h-9 w-20 rounded-md bg-sky-600 text-sm font-semibold">
+          <button onClick={hide} className="h-full w-28 rounded-md bg-sky-600 text-lg font-semibold">
             Done
           </button>
         </div>

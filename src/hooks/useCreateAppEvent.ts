@@ -134,6 +134,7 @@ export interface UpdateAppEventInput {
   id: string
   title: string
   description: string | null
+  location: string | null
   activityType: ActivityType
   assignedProfileIds: string[]
   targetCalendarId: string | null
@@ -175,6 +176,7 @@ export function useUpdateAppEvent() {
         .update({
           title: input.title,
           description: input.description,
+          location: input.location,
           activity_type: input.activityType,
           assigned_profile_ids: input.assignedProfileIds,
           target_calendar_id: input.targetCalendarId,
