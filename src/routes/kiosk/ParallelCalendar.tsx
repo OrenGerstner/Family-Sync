@@ -1,34 +1,49 @@
 import { useMemo, useState } from 'react'
 import { DateTime } from 'luxon'
 import { useHousehold } from '@/context/HouseholdContext'
-import { useKioskProfile } from '@/context/KioskProfileContext'
 import { useScheduleData, type ScheduleEvent } from '@/hooks/useScheduleData'
 import { Avatar } from '@/components/Avatar'
 import { formatCompactTime } from '@/lib/timezone'
 import { layoutDayEvents } from '@/lib/calendarLayout'
 import { EventDetailModal } from '@/routes/kiosk/EventDetailModal'
 import { AddActivityModal, type ActivityPrefill } from '@/components/AddActivityModal'
-import type { Profile } from '@/types/domain'
+import type { EventSource, Profile } from '@/types/domain'
 
 const DEFAULT_START_HOUR = 7
 const DEFAULT_END_HOUR = 21
 const PX_PER_MINUTE = 1
 const MIN_EVENT_HEIGHT_PX = 18
 
-export function ParallelCalendar({ selectedDate }: { selectedDate: DateTime }) {
+export function ParallelCalendar({
+  selectedDate,
+  source,
+  createdByProfileId,
+  visibleProfileIds
+}: {
+  selectedDate: DateTime
+  /** Attribution for activities created/edited from this grid -- kiosk
+   * passes the currently active kiosk profile, mobile passes the signed-in
+   * user's own profile. */
+  source: EventSource
+  createdByProfileId: string | null
+  /** Restricts which profiles' columns render, e.g. mobile's "just me plus
+   * whoever I've toggled on" view. Omit to show every active profile
+   * (kiosk's always-show-everyone board). */
+  visibleProfileIds?: string[]
+}) {
   const { household, profiles } = useHousehold()
   const timezone = household!.timezone
   const columns = useMemo(
     () =>
       [...profiles]
         .filter((p) => p.is_active)
+        .filter((p) => !visibleProfileIds || visibleProfileIds.includes(p.id))
         .sort((a, b) => a.sort_order - b.sort_order),
-    [profiles]
+    [profiles, visibleProfileIds]
   )
   const { events, isLoading } = useScheduleData(household!.id, timezone, profiles, selectedDate)
   const [selectedEvent, setSelectedEvent] = useState<ScheduleEvent | null>(null)
   const [quickAddPrefill, setQuickAddPrefill] = useState<ActivityPrefill | null>(null)
-  const { activeKioskProfileId } = useKioskProfile()
   const isToday = selectedDate.hasSame(DateTime.now().setZone(timezone), 'day')
 
   const dayStart = selectedDate.setZone(timezone).startOf('day')
@@ -183,11 +198,13 @@ export function ParallelCalendar({ selectedDate }: { selectedDate: DateTime }) {
         )}
       </div>
 
-      {selectedEvent && <EventDetailModal event={selectedEvent} onClose={() => setSelectedEvent(null)} />}
+      {selectedEvent && (
+        <EventDetailModal event={selectedEvent} source={source} onClose={() => setSelectedEvent(null)} />
+      )}
       {quickAddPrefill && (
         <AddActivityModal
-          source="kiosk"
-          createdByProfileId={activeKioskProfileId}
+          source={source}
+          createdByProfileId={createdByProfileId}
           prefill={quickAddPrefill}
           onClose={() => setQuickAddPrefill(null)}
         />

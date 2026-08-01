@@ -4,8 +4,17 @@ import { formatCompactTime } from '@/lib/timezone'
 import { useRetryAppEventSync, useDeleteAppEvent } from '@/hooks/useCreateAppEvent'
 import { AddActivityModal } from '@/components/AddActivityModal'
 import type { ScheduleEvent } from '@/hooks/useScheduleData'
+import type { EventSource } from '@/types/domain'
 
-export function EventDetailModal({ event, onClose }: { event: ScheduleEvent; onClose: () => void }) {
+export function EventDetailModal({
+  event,
+  source,
+  onClose
+}: {
+  event: ScheduleEvent
+  source: EventSource
+  onClose: () => void
+}) {
   const { household } = useHousehold()
   const timezone = household!.timezone
   const retrySync = useRetryAppEventSync()
@@ -40,7 +49,7 @@ export function EventDetailModal({ event, onClose }: { event: ScheduleEvent; onC
 
   if (editing) {
     return (
-      <AddActivityModal source="kiosk" createdByProfileId={null} editingAppEventId={event.appEventId} onClose={onClose} />
+      <AddActivityModal source={source} createdByProfileId={null} editingAppEventId={event.appEventId} onClose={onClose} />
     )
   }
 

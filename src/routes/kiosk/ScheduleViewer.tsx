@@ -21,7 +21,7 @@ export function ScheduleViewer({ selectedDate }: { selectedDate: DateTime }) {
         </button>
       </div>
       <div className="min-h-0 flex-1">
-        <ParallelCalendar selectedDate={selectedDate} />
+        <ParallelCalendar selectedDate={selectedDate} source="kiosk" createdByProfileId={activeKioskProfileId} />
       </div>
       {addOpen && (
         <AddActivityModal
