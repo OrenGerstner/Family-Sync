@@ -7,7 +7,7 @@ export function DateNav({
   onChange,
   timezone
 }: {
-  householdName: string
+  householdName?: string
   selectedDate: DateTime
   onChange: (date: DateTime) => void
   timezone: string
@@ -37,7 +37,7 @@ export function DateNav({
 
   return (
     <div className="flex flex-col items-center leading-tight">
-      <span className="text-kiosk-lg font-bold text-kiosk-text">{householdName}</span>
+      {householdName && <span className="text-kiosk-lg font-bold text-kiosk-text">{householdName}</span>}
       <div className="flex items-center gap-1.5">
         <button
           onClick={() => onChange(selectedDate.minus({ days: 1 }))}
