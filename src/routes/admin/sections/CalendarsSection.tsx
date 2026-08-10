@@ -2,11 +2,13 @@ import { useState } from 'react'
 import { useHousehold } from '@/context/HouseholdContext'
 import { useCalendars } from '@/hooks/useCalendars'
 import { useUpdateCalendar } from '@/hooks/useUpdateCalendar'
-import type { Calendar } from '@/types/domain'
+import { useHiddenCalendarEvents, useUnhideCalendarEvent } from '@/hooks/useHiddenCalendarEvents'
+import { isReferenceProfile, type Calendar, type HiddenCalendarEvent } from '@/types/domain'
 
 export function CalendarsSection() {
   const { household, profiles } = useHousehold()
   const { calendars, isLoading } = useCalendars(household!.id)
+  const { hiddenEvents } = useHiddenCalendarEvents(household!.id)
 
   return (
     <div>
@@ -17,17 +19,37 @@ export function CalendarsSection() {
       </p>
       {isLoading && <p className="text-sm text-slate-400">Loading…</p>}
       <div className="flex flex-col gap-3">
-        {calendars.map((cal) => (
-          <CalendarRow key={cal.id} calendar={cal} profileName={profiles.find((p) => p.id === cal.profile_id)?.display_name} />
-        ))}
+        {calendars.map((cal) => {
+          const profile = profiles.find((p) => p.id === cal.profile_id)
+          return (
+            <CalendarRow
+              key={cal.id}
+              calendar={cal}
+              profileName={profile?.display_name}
+              isReferenceCalendar={!!profile && isReferenceProfile(profile)}
+              hiddenEvents={hiddenEvents.filter((h) => h.calendar_id === cal.id)}
+            />
+          )
+        })}
       </div>
     </div>
   )
 }
 
-function CalendarRow({ calendar, profileName }: { calendar: Calendar; profileName?: string }) {
+function CalendarRow({
+  calendar,
+  profileName,
+  isReferenceCalendar,
+  hiddenEvents
+}: {
+  calendar: Calendar
+  profileName?: string
+  isReferenceCalendar: boolean
+  hiddenEvents: HiddenCalendarEvent[]
+}) {
   const { household } = useHousehold()
   const updateCalendar = useUpdateCalendar(household!.id)
+  const unhideEvent = useUnhideCalendarEvent(household!.id)
   const [googleId, setGoogleId] = useState(calendar.google_calendar_id ?? '')
   const [saved, setSaved] = useState(false)
 
@@ -85,6 +107,28 @@ function CalendarRow({ calendar, profileName }: { calendar: Calendar; profileNam
           {saved ? 'Saved ✓' : 'Save'}
         </button>
       </div>
+
+      {isReferenceCalendar && hiddenEvents.length > 0 && (
+        <div className="mt-3 border-t border-slate-100 pt-2.5">
+          <p className="mb-1.5 text-xs font-medium text-slate-500">Hidden from this calendar</p>
+          <div className="flex flex-col gap-1">
+            {hiddenEvents.map((h) => (
+              <div key={h.id} className="flex items-center justify-between rounded-md bg-slate-50 px-2 py-1 text-xs">
+                <span className="text-slate-600">
+                  {h.match_type === 'title' ? `Every "${h.title}"` : `"${h.title}" (one occurrence)`}
+                </span>
+                <button
+                  onClick={() => unhideEvent.mutate(h.id)}
+                  disabled={unhideEvent.isPending}
+                  className="rounded-md border border-slate-300 px-2 py-0.5 text-xs disabled:opacity-50"
+                >
+                  Unhide
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

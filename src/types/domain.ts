@@ -11,8 +11,10 @@ export type PetTaskLog = Tables<'pet_task_logs'>
 export type GroceryItem = Tables<'grocery_items'>
 export type Project = Tables<'projects'>
 export type ProjectTask = Tables<'project_tasks'>
+export type HiddenCalendarEvent = Tables<'hidden_calendar_events'>
 
-export type ProfileType = 'family_member' | 'pet'
+export type ProfileType = 'family_member' | 'pet' | 'reference'
+export type HiddenEventMatchType = 'event' | 'title'
 export type AvatarFallbackType = 'image' | 'emoji' | 'initials'
 export type CalendarType = 'family' | 'individual' | 'pet' | 'project'
 export type ActivityType = 'family' | 'individual' | 'pet' | 'project'
@@ -29,4 +31,12 @@ export type KioskWriteProtection = 'none' | 'household_pin' | 'admin_pin'
 
 export function isPetProfile(profile: Pick<Profile, 'profile_type'>): boolean {
   return profile.profile_type === 'pet'
+}
+
+/** A "reference" profile (e.g. a school calendar) is a read-only synced
+ * feed wearing a profile so it reuses the existing per-profile column and
+ * toggle-pill rendering -- it isn't a person or pet, so it must be excluded
+ * from any "assign this to someone" picker or quick-add-on-tap flow. */
+export function isReferenceProfile(profile: Pick<Profile, 'profile_type'>): boolean {
+  return profile.profile_type === 'reference'
 }

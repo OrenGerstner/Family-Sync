@@ -7,7 +7,7 @@ import { formatCompactTime } from '@/lib/timezone'
 import { layoutDayEvents } from '@/lib/calendarLayout'
 import { EventDetailModal } from '@/routes/kiosk/EventDetailModal'
 import { AddActivityModal, type ActivityPrefill } from '@/components/AddActivityModal'
-import type { EventSource, Profile } from '@/types/domain'
+import { isReferenceProfile, type EventSource, type Profile } from '@/types/domain'
 
 const DEFAULT_START_HOUR = 7
 const DEFAULT_END_HOUR = 21
@@ -49,6 +49,9 @@ export function ParallelCalendar({
   const dayStart = selectedDate.setZone(timezone).startOf('day')
 
   function handleEmptyCellClick(e: React.MouseEvent<HTMLDivElement>, profile: Profile) {
+    // A reference-calendar column (e.g. a school calendar) is a read-only
+    // synced feed, not a person -- nothing can be quick-added "for" it.
+    if (isReferenceProfile(profile)) return
     const rect = e.currentTarget.getBoundingClientRect()
     const offsetMinutes = (e.clientY - rect.top) / PX_PER_MINUTE
     const clickedHourStart = Math.floor((timelineStartMinutes + offsetMinutes) / 60) * 60
@@ -199,7 +202,12 @@ export function ParallelCalendar({
       </div>
 
       {selectedEvent && (
-        <EventDetailModal event={selectedEvent} source={source} onClose={() => setSelectedEvent(null)} />
+        <EventDetailModal
+          event={selectedEvent}
+          source={source}
+          hiddenByProfileId={createdByProfileId}
+          onClose={() => setSelectedEvent(null)}
+        />
       )}
       {quickAddPrefill && (
         <AddActivityModal

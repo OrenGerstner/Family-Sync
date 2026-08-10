@@ -1,27 +1,34 @@
 import { useRef, useState } from 'react'
 import { useHousehold } from '@/context/HouseholdContext'
 import { useAllProfiles } from '@/hooks/useAllProfiles'
-import { useCreateProfile, useUpdateProfile, useUploadAvatar } from '@/hooks/useProfileMutations'
+import { useCreateProfile, useCreateSchoolCalendar, useUpdateProfile, useUploadAvatar } from '@/hooks/useProfileMutations'
 import { Avatar } from '@/components/Avatar'
 import type { Profile } from '@/types/domain'
+
+type AddingType = 'family_member' | 'pet' | 'school'
 
 export function ProfilesSection() {
   const { household, refresh } = useHousehold()
   const { profiles } = useAllProfiles(household!.id)
   const createProfile = useCreateProfile(household!.id)
-  const [addingType, setAddingType] = useState<'family_member' | 'pet' | null>(null)
+  const createSchoolCalendar = useCreateSchoolCalendar(household!.id)
+  const [addingType, setAddingType] = useState<AddingType | null>(null)
   const [newName, setNewName] = useState('')
 
   async function handleAdd() {
     if (!newName.trim() || !addingType) return
-    await createProfile.mutateAsync({
-      household_id: household!.id,
-      display_name: newName.trim(),
-      profile_type: addingType,
-      initials: newName.trim().slice(0, 2).toUpperCase(),
-      color: '#38bdf8',
-      sort_order: profiles.length + 1
-    })
+    if (addingType === 'school') {
+      await createSchoolCalendar.mutateAsync({ label: newName.trim(), sortOrder: profiles.length + 1 })
+    } else {
+      await createProfile.mutateAsync({
+        household_id: household!.id,
+        display_name: newName.trim(),
+        profile_type: addingType,
+        initials: newName.trim().slice(0, 2).toUpperCase(),
+        color: '#38bdf8',
+        sort_order: profiles.length + 1
+      })
+    }
     setNewName('')
     setAddingType(null)
     await refresh()
@@ -32,7 +39,9 @@ export function ProfilesSection() {
       <h2 className="mb-1 text-base font-semibold">Profiles</h2>
       <p className="mb-4 text-sm text-slate-500">
         Rename, recolor, or upload an avatar for anyone in the household. Names shown here are used everywhere in
-        the app -- kiosk columns, Daily Pill strip, grocery attribution, all of it.
+        the app -- kiosk columns, Daily Pill strip, grocery attribution, all of it. A school calendar shows up the
+        same way as a toggleable column/pill -- rename it here if the school changes, and paste its Google Calendar
+        ID in Admin &gt; Calendars.
       </p>
 
       <div className="flex flex-col gap-3">
@@ -47,7 +56,9 @@ export function ProfilesSection() {
             <input
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder={addingType === 'pet' ? 'Pet name' : 'Family member name'}
+              placeholder={
+                addingType === 'pet' ? 'Pet name' : addingType === 'school' ? 'Label, e.g. GPFAA' : 'Family member name'
+              }
               className="flex-1 rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
             />
             <button onClick={handleAdd} className="rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white">
@@ -67,6 +78,9 @@ export function ProfilesSection() {
             </button>
             <button onClick={() => setAddingType('pet')} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm">
               + Add pet
+            </button>
+            <button onClick={() => setAddingType('school')} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm">
+              + Add school calendar
             </button>
           </div>
         )}

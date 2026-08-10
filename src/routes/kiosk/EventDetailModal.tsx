@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useHousehold } from '@/context/HouseholdContext'
 import { formatCompactTime } from '@/lib/timezone'
 import { useRetryAppEventSync, useDeleteAppEvent } from '@/hooks/useCreateAppEvent'
+import { useHideCalendarEvent } from '@/hooks/useHiddenCalendarEvents'
 import { AddActivityModal } from '@/components/AddActivityModal'
 import type { ScheduleEvent } from '@/hooks/useScheduleData'
 import type { EventSource } from '@/types/domain'
@@ -9,22 +10,47 @@ import type { EventSource } from '@/types/domain'
 export function EventDetailModal({
   event,
   source,
+  hiddenByProfileId,
   onClose
 }: {
   event: ScheduleEvent
   source: EventSource
+  /** Attribution for a Hide action -- the same profile id kiosk/mobile
+   * already pass as createdByProfileId elsewhere. */
+  hiddenByProfileId: string | null
   onClose: () => void
 }) {
   const { household } = useHousehold()
   const timezone = household!.timezone
   const retrySync = useRetryAppEventSync()
   const deleteEvent = useDeleteAppEvent()
+  const hideEvent = useHideCalendarEvent()
   const [retrying, setRetrying] = useState(false)
   const [editing, setEditing] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [hiding, setHiding] = useState<'occurrence' | 'title' | null>(null)
+  const [choosingHideScope, setChoosingHideScope] = useState(false)
 
   const canManage = event.origin === 'app' && !!event.appEventId
+
+  async function handleHide(scope: 'occurrence' | 'title') {
+    if (!event.calendarId || !hiddenByProfileId) return
+    setHiding(scope)
+    try {
+      await hideEvent.mutateAsync({
+        householdId: household!.id,
+        calendarId: event.calendarId,
+        matchType: scope === 'occurrence' ? 'event' : 'title',
+        googleEventId: scope === 'occurrence' ? event.googleEventId : undefined,
+        title: event.title,
+        hiddenByProfileId
+      })
+      onClose()
+    } finally {
+      setHiding(null)
+    }
+  }
 
   async function handleRetry() {
     if (!event.appEventId) return
@@ -79,6 +105,15 @@ export function EventDetailModal({
               </button>
             </div>
           )}
+          {event.hideable && hiddenByProfileId && (
+            <button
+              onClick={() => setChoosingHideScope(true)}
+              aria-label="Hide this event"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-kiosk-surfaceAlt text-kiosk-sm"
+            >
+              🙈
+            </button>
+          )}
         </div>
         <p className="mb-2 text-kiosk-sm text-kiosk-textMuted">
           {event.isAllDay
@@ -107,7 +142,34 @@ export function EventDetailModal({
           </div>
         )}
 
-        {confirmingDelete ? (
+        {choosingHideScope ? (
+          <div className="mb-3 rounded-md bg-kiosk-surfaceAlt p-2.5">
+            <p className="mb-2 text-kiosk-sm">Hide this from the schedule?</p>
+            <div className="flex flex-col gap-1.5">
+              <button
+                onClick={() => handleHide('occurrence')}
+                disabled={hiding !== null}
+                className="rounded-md border border-kiosk-border py-1.5 text-kiosk-xs disabled:opacity-50"
+              >
+                {hiding === 'occurrence' ? 'Hiding…' : 'Just this occurrence'}
+              </button>
+              <button
+                onClick={() => handleHide('title')}
+                disabled={hiding !== null}
+                className="rounded-md border border-kiosk-border py-1.5 text-kiosk-xs disabled:opacity-50"
+              >
+                {hiding === 'title' ? 'Hiding…' : `Every event titled "${event.title}"`}
+              </button>
+              <button
+                onClick={() => setChoosingHideScope(false)}
+                disabled={hiding !== null}
+                className="rounded-md py-1.5 text-kiosk-xs text-kiosk-textMuted"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : confirmingDelete ? (
           <div className="rounded-md bg-kiosk-surfaceAlt p-2.5">
             <p className="mb-2 text-kiosk-sm">Delete this activity?</p>
             <div className="flex gap-2">

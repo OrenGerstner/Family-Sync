@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { DateTime } from 'luxon'
 import { supabase } from '@/lib/supabase'
 import { useRealtimeTable } from '@/hooks/useRealtimeTable'
-import type { Calendar, Profile } from '@/types/domain'
+import { isReferenceProfile, type Calendar, type HiddenCalendarEvent, type Profile } from '@/types/domain'
 
 export interface ScheduleEvent {
   id: string
@@ -18,6 +18,17 @@ export interface ScheduleEvent {
   syncStatus?: string
   lastSyncError?: string | null
   appEventId?: string
+  /** True for events synced from a "reference" calendar (e.g. a school
+   * calendar) -- these can be individually muted from EventDetailModal.
+   * calendarId/googleEventId are only set alongside this, since hiding
+   * needs both to record which calendar+occurrence (or title) to match. */
+  hideable?: boolean
+  calendarId?: string
+  googleEventId?: string
+}
+
+function normalizeTitle(title: string): string {
+  return title.trim().toLowerCase()
 }
 
 /** Loads a given day's events (Google-synced + app-created) for the
@@ -75,8 +86,24 @@ export function useScheduleData(
     enabled: !!householdId
   })
 
+  // Not date-scoped -- hide rules are a small, household-wide list rather
+  // than something that varies per day.
+  const hiddenEventsQuery = useQuery({
+    queryKey: ['hidden_calendar_events', householdId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('hidden_calendar_events')
+        .select('*')
+        .eq('household_id', householdId!)
+      if (error) throw error
+      return data as HiddenCalendarEvent[]
+    },
+    enabled: !!householdId
+  })
+
   useRealtimeTable('events_cache', householdId, ['events_cache', householdId, dayStart.toISODate()])
   useRealtimeTable('app_events', householdId, ['app_events', householdId, dayStart.toISODate()])
+  useRealtimeTable('hidden_calendar_events', householdId, ['hidden_calendar_events', householdId])
 
   const familyProfileIds = useMemo(
     () => profiles.filter((p) => p.profile_type === 'family_member').map((p) => p.id),
@@ -86,14 +113,29 @@ export function useScheduleData(
     () => profiles.filter((p) => p.profile_type === 'pet').map((p) => p.id),
     [profiles]
   )
+  const referenceProfileIds = useMemo(
+    () => new Set(profiles.filter(isReferenceProfile).map((p) => p.id)),
+    [profiles]
+  )
 
   const events = useMemo<ScheduleEvent[]>(() => {
     const calendarsById = new Map((calendarsQuery.data ?? []).map((c) => [c.id, c]))
+    const hiddenEvents = hiddenEventsQuery.data ?? []
+    const hiddenByEventKey = new Set(
+      hiddenEvents.filter((h) => h.match_type === 'event').map((h) => `${h.calendar_id}:${h.google_event_id}`)
+    )
+    const hiddenByTitleKey = new Set(
+      hiddenEvents.filter((h) => h.match_type === 'title').map((h) => `${h.calendar_id}:${normalizeTitle(h.title!)}`)
+    )
     const result: ScheduleEvent[] = []
 
     for (const row of eventsCacheQuery.data ?? []) {
+      if (hiddenByEventKey.has(`${row.calendar_id}:${row.google_event_id}`)) continue
+      if (hiddenByTitleKey.has(`${row.calendar_id}:${normalizeTitle(row.title)}`)) continue
+
       const calendar = calendarsById.get(row.calendar_id)
       const columnProfileIds = calendarColumns(calendar, row.profile_id, familyProfileIds, petProfileIds)
+      const hideable = !!calendar?.profile_id && referenceProfileIds.has(calendar.profile_id)
       result.push({
         id: `cache:${row.id}`,
         title: row.title,
@@ -102,7 +144,10 @@ export function useScheduleData(
         endIso: row.end_time,
         isAllDay: row.is_all_day,
         columnProfileIds,
-        origin: 'google'
+        origin: 'google',
+        hideable,
+        calendarId: hideable ? row.calendar_id : undefined,
+        googleEventId: hideable ? row.google_event_id : undefined
       })
     }
 
@@ -125,11 +170,20 @@ export function useScheduleData(
     }
 
     return result.sort((a, b) => a.startIso.localeCompare(b.startIso))
-  }, [eventsCacheQuery.data, appEventsQuery.data, calendarsQuery.data, familyProfileIds, petProfileIds])
+  }, [
+    eventsCacheQuery.data,
+    appEventsQuery.data,
+    calendarsQuery.data,
+    hiddenEventsQuery.data,
+    familyProfileIds,
+    petProfileIds,
+    referenceProfileIds
+  ])
 
   return {
     events,
-    isLoading: calendarsQuery.isLoading || eventsCacheQuery.isLoading || appEventsQuery.isLoading,
+    isLoading:
+      calendarsQuery.isLoading || eventsCacheQuery.isLoading || appEventsQuery.isLoading || hiddenEventsQuery.isLoading,
     calendars: calendarsQuery.data ?? []
   }
 }
