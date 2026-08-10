@@ -8,6 +8,7 @@
 // "expired Google token" style errors).
 
 import { createClient } from 'jsr:@supabase/supabase-js@2'
+import { DateTime } from 'npm:luxon@3.5.0'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -33,6 +34,18 @@ Deno.serve(async (req: Request) => {
     const { data: calendars, error: calendarsError } = await calendarsQuery
     if (calendarsError) return json({ error: calendarsError.message }, 500)
 
+    // All-day Google events arrive as a bare date ("2026-08-11") with no
+    // time or zone attached -- it needs the household's own timezone to
+    // resolve to the correct UTC instant for local midnight. Without this,
+    // parsing the date string as UTC shifts every all-day event several
+    // hours into the previous local day.
+    const householdIdsForTz = [...new Set((calendars ?? []).map((c) => c.household_id))]
+    const { data: householdsForTz } =
+      householdIdsForTz.length > 0
+        ? await admin.from('households').select('id, timezone').in('id', householdIdsForTz)
+        : { data: [] as { id: string; timezone: string }[] }
+    const timezoneByHouseholdId = new Map((householdsForTz ?? []).map((h) => [h.id, h.timezone]))
+
     const clientId = Deno.env.get('GOOGLE_CLIENT_ID')
     const clientSecret = Deno.env.get('GOOGLE_CLIENT_SECRET')
     const refreshToken = Deno.env.get('GOOGLE_REFRESH_TOKEN')
@@ -54,6 +67,7 @@ Deno.serve(async (req: Request) => {
         continue
       }
       try {
+        const householdTimezone = timezoneByHouseholdId.get(calendar.household_id) ?? 'America/Chicago'
         const events = await listGoogleEvents(accessToken, calendar.google_calendar_id)
         for (const event of events) {
           if (event.status === 'cancelled') {
@@ -65,9 +79,17 @@ Deno.serve(async (req: Request) => {
               .eq('google_event_id', event.id)
             continue
           }
+          const isAllDay = !event.start?.dateTime
           const start = event.start?.dateTime ?? event.start?.date
           const end = event.end?.dateTime ?? event.end?.date
           if (!start || !end) continue
+
+          const startIso = isAllDay
+            ? DateTime.fromISO(start, { zone: householdTimezone }).startOf('day').toUTC().toISO()
+            : new Date(start).toISOString()
+          const endIso = isAllDay
+            ? DateTime.fromISO(end, { zone: householdTimezone }).startOf('day').toUTC().toISO()
+            : new Date(end).toISOString()
 
           await admin.from('events_cache').upsert(
             {
@@ -78,10 +100,10 @@ Deno.serve(async (req: Request) => {
               title: event.summary ?? '(untitled)',
               description: event.description ?? null,
               location: event.location ?? null,
-              start_time: new Date(start).toISOString(),
-              end_time: new Date(end).toISOString(),
-              timezone: event.start?.timeZone ?? calendar.timezone ?? 'America/Chicago',
-              is_all_day: !event.start?.dateTime,
+              start_time: startIso,
+              end_time: endIso,
+              timezone: event.start?.timeZone ?? householdTimezone,
+              is_all_day: isAllDay,
               status: 'confirmed',
               source_updated_at: event.updated ? new Date(event.updated).toISOString() : new Date().toISOString()
             },

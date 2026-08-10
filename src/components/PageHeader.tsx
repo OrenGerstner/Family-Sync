@@ -6,7 +6,8 @@ const LINKS = [
   { to: '/mobile', label: 'Home' },
   { to: '/pet', label: 'Pet' },
   { to: '/groceries', label: 'Grocery' },
-  { to: '/projects', label: 'Projects' }
+  { to: '/projects', label: 'Projects' },
+  { to: '/kiosk', label: 'Kiosk' }
 ]
 
 export function PageHeader({ title }: { title: string }) {
