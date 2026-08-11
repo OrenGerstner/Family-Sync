@@ -10,11 +10,15 @@ import { DateNav } from '@/routes/kiosk/DateNav'
 export function KioskHeader({
   now,
   selectedDate,
-  onSelectedDateChange
+  onSelectedDateChange,
+  dateStep
 }: {
   now: Date
   selectedDate: DateTime
   onSelectedDateChange: (date: DateTime) => void
+  /** Mirrors ScheduleViewer's Daily/Weekly toggle so DateNav pages by the
+   * right unit and shows the right label. */
+  dateStep: 'day' | 'week'
 }) {
   const { household, profiles } = useHousehold()
   const { activeKioskProfileId, setActiveKioskProfileId } = useKioskProfile()
@@ -41,6 +45,7 @@ export function KioskHeader({
         selectedDate={selectedDate}
         onChange={onSelectedDateChange}
         timezone={timezone}
+        step={dateStep}
       />
 
       <div className="flex items-center gap-2">

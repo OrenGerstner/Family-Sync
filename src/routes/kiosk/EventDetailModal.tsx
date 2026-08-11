@@ -4,8 +4,9 @@ import { formatCompactTime } from '@/lib/timezone'
 import { useRetryAppEventSync, useDeleteAppEvent } from '@/hooks/useCreateAppEvent'
 import { useHideCalendarEvent } from '@/hooks/useHiddenCalendarEvents'
 import { AddActivityModal } from '@/components/AddActivityModal'
+import { Avatar } from '@/components/Avatar'
 import type { ScheduleEvent } from '@/hooks/useScheduleData'
-import type { EventSource } from '@/types/domain'
+import type { EventSource, Profile } from '@/types/domain'
 
 export function EventDetailModal({
   event,
@@ -20,8 +21,11 @@ export function EventDetailModal({
   hiddenByProfileId: string | null
   onClose: () => void
 }) {
-  const { household } = useHousehold()
+  const { household, profiles } = useHousehold()
   const timezone = household!.timezone
+  const owners = event.columnProfileIds
+    .map((id) => profiles.find((p) => p.id === id))
+    .filter((p): p is Profile => !!p)
   const retrySync = useRetryAppEventSync()
   const deleteEvent = useDeleteAppEvent()
   const hideEvent = useHideCalendarEvent()
@@ -120,6 +124,19 @@ export function EventDetailModal({
             ? 'All day'
             : `${formatCompactTime(event.startIso, timezone)} – ${formatCompactTime(event.endIso, timezone)}`}
         </p>
+        {owners.length > 0 && (
+          <div className="mb-2 flex flex-wrap items-center gap-1.5">
+            {owners.map((p) => (
+              <span
+                key={p.id}
+                className="flex items-center gap-1 rounded-full bg-kiosk-surfaceAlt py-0.5 pl-0.5 pr-2 text-kiosk-xs"
+              >
+                <Avatar profile={p} size={16} />
+                {p.display_name}
+              </span>
+            ))}
+          </div>
+        )}
         {event.location && <p className="mb-2 text-kiosk-sm">📍 {event.location}</p>}
         {event.description && <p className="mb-2 text-kiosk-sm text-kiosk-textMuted">{event.description}</p>}
 

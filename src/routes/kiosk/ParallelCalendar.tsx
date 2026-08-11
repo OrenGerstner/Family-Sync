@@ -9,10 +9,10 @@ import { EventDetailModal } from '@/routes/kiosk/EventDetailModal'
 import { AddActivityModal, type ActivityPrefill } from '@/components/AddActivityModal'
 import { isReferenceProfile, type EventSource, type Profile } from '@/types/domain'
 
-const DEFAULT_START_HOUR = 7
-const DEFAULT_END_HOUR = 21
-const PX_PER_MINUTE = 1
-const MIN_EVENT_HEIGHT_PX = 18
+export const DEFAULT_START_HOUR = 7
+export const DEFAULT_END_HOUR = 21
+export const PX_PER_MINUTE = 1
+export const MIN_EVENT_HEIGHT_PX = 18
 
 export function ParallelCalendar({
   selectedDate,
@@ -221,19 +221,28 @@ export function ParallelCalendar({
   )
 }
 
-function EventPill({
+/** Exported for WeeklyCalendar, which merges every visible person's events
+ * into one column per day and needs to tell them apart by color instead of
+ * by which column they're in. */
+export function EventPill({
   event,
   timezone,
   onTap,
-  fill
+  fill,
+  color
 }: {
   event: ScheduleEvent
   timezone?: string
   onTap: () => void
   fill?: boolean
+  /** Per-owning-profile tint, e.g. for the weekly grid's merged day columns.
+   * Omit to keep the daily board's uniform sky-blue pill (each column
+   * already identifies "whose event" there, so color-coding is redundant). */
+  color?: string
 }) {
   const label = timezone ? `${formatCompactTime(event.startIso, timezone)} ${event.title}` : event.title
   const failed = event.origin === 'app' && event.syncStatus === 'failed'
+  const style = color && !failed ? { backgroundColor: `${color}40`, borderLeft: `3px solid ${color}` } : undefined
   return (
     // Native <button> elements center their content vertically by default
     // in most browsers -- explicit flex + items-start overrides that so
@@ -246,9 +255,10 @@ function EventPill({
         e.stopPropagation()
         onTap()
       }}
+      style={style}
       className={`flex items-start overflow-hidden rounded px-1 py-0.5 text-left text-kiosk-xs leading-tight ${
         fill ? 'h-full w-full' : ''
-      } ${failed ? 'bg-red-900/60 text-red-200' : 'bg-sky-900/60 text-sky-100'}`}
+      } ${failed ? 'bg-red-900/60 text-red-200' : color ? 'text-kiosk-text' : 'bg-sky-900/60 text-sky-100'}`}
       title={event.title}
     >
       <span className="w-full truncate">
@@ -259,7 +269,7 @@ function EventPill({
   )
 }
 
-function formatHourLabel(hour: number): string {
+export function formatHourLabel(hour: number): string {
   const h = hour % 24
   const period = h < 12 ? 'AM' : 'PM'
   const displayHour = h % 12 === 0 ? 12 : h % 12

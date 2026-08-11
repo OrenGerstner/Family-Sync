@@ -14,3 +14,12 @@ export function householdDateString(timezone: string, at?: DateTime): string {
 export function formatCompactTime(iso: string, timezone: string): string {
   return DateTime.fromISO(iso, { zone: 'utc' }).setZone(timezone).toFormat('h:mm a')
 }
+
+/** Start of the Sunday-Saturday week containing `date` -- Luxon's own
+ * `startOf('week')` follows the ISO week (Monday-start), which doesn't
+ * match the Sunday-first labeling used elsewhere in this app (e.g.
+ * DateNav's "Sunday, August 9, 2026"). */
+export function startOfWeek(date: DateTime): DateTime {
+  const local = date.startOf('day')
+  return local.minus({ days: local.weekday % 7 })
+}

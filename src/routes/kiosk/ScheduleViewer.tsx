@@ -3,13 +3,23 @@ import type { DateTime } from 'luxon'
 import { useHousehold } from '@/context/HouseholdContext'
 import { DailyPillStrip } from '@/routes/kiosk/DailyPillStrip'
 import { ParallelCalendar } from '@/routes/kiosk/ParallelCalendar'
+import { WeeklyCalendar } from '@/routes/kiosk/WeeklyCalendar'
 import { AddActivityModal } from '@/components/AddActivityModal'
 import { useKioskProfile } from '@/context/KioskProfileContext'
 import { isReferenceProfile } from '@/types/domain'
+import type { ScheduleViewMode } from '@/routes/kiosk/KioskShell'
 
 const VISIBLE_REFERENCE_PROFILES_KEY = 'kiosk_visible_reference_profiles'
 
-export function ScheduleViewer({ selectedDate }: { selectedDate: DateTime }) {
+export function ScheduleViewer({
+  selectedDate,
+  viewMode,
+  onViewModeChange
+}: {
+  selectedDate: DateTime
+  viewMode: ScheduleViewMode
+  onViewModeChange: (mode: ScheduleViewMode) => void
+}) {
   const { profiles } = useHousehold()
   const [addOpen, setAddOpen] = useState(false)
   const { activeKioskProfileId } = useKioskProfile()
@@ -55,21 +65,36 @@ export function ScheduleViewer({ selectedDate }: { selectedDate: DateTime }) {
     <div className="flex h-full flex-col overflow-hidden">
       <DailyPillStrip />
       <div className="flex items-center justify-between border-b border-kiosk-border px-3 py-1">
-        <div className="flex gap-1.5">
-          {referenceProfiles.map((p) => {
-            const active = visibleReferenceIds.has(p.id)
-            return (
+        <div className="flex items-center gap-2">
+          <div className="flex gap-0.5 rounded-full bg-kiosk-surfaceAlt p-0.5">
+            {(['day', 'week'] as const).map((mode) => (
               <button
-                key={p.id}
-                onClick={() => toggleReference(p.id)}
-                className={`rounded-full px-2.5 py-1 text-kiosk-xs font-medium ${
-                  active ? 'bg-sky-600/20 text-sky-100' : 'bg-kiosk-surfaceAlt text-kiosk-textMuted'
+                key={mode}
+                onClick={() => onViewModeChange(mode)}
+                className={`rounded-full px-2.5 py-0.5 text-kiosk-xs font-medium ${
+                  viewMode === mode ? 'bg-sky-600 text-white' : 'text-kiosk-textMuted'
                 }`}
               >
-                {p.avatar_emoji ?? '📅'} {p.display_name}
+                {mode === 'day' ? 'Daily' : 'Weekly'}
               </button>
-            )
-          })}
+            ))}
+          </div>
+          <div className="flex gap-1.5">
+            {referenceProfiles.map((p) => {
+              const active = visibleReferenceIds.has(p.id)
+              return (
+                <button
+                  key={p.id}
+                  onClick={() => toggleReference(p.id)}
+                  className={`rounded-full px-2.5 py-1 text-kiosk-xs font-medium ${
+                    active ? 'bg-sky-600/20 text-sky-100' : 'bg-kiosk-surfaceAlt text-kiosk-textMuted'
+                  }`}
+                >
+                  {p.avatar_emoji ?? '📅'} {p.display_name}
+                </button>
+              )
+            })}
+          </div>
         </div>
         <button
           onClick={() => setAddOpen(true)}
@@ -79,12 +104,21 @@ export function ScheduleViewer({ selectedDate }: { selectedDate: DateTime }) {
         </button>
       </div>
       <div className="min-h-0 flex-1">
-        <ParallelCalendar
-          selectedDate={selectedDate}
-          source="kiosk"
-          createdByProfileId={activeKioskProfileId}
-          visibleProfileIds={visibleProfileIds}
-        />
+        {viewMode === 'day' ? (
+          <ParallelCalendar
+            selectedDate={selectedDate}
+            source="kiosk"
+            createdByProfileId={activeKioskProfileId}
+            visibleProfileIds={visibleProfileIds}
+          />
+        ) : (
+          <WeeklyCalendar
+            selectedDate={selectedDate}
+            source="kiosk"
+            createdByProfileId={activeKioskProfileId}
+            visibleProfileIds={visibleProfileIds}
+          />
+        )}
       </div>
       {addOpen && (
         <AddActivityModal

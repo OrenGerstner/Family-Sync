@@ -10,17 +10,31 @@ import { KioskGroceryTab } from '@/routes/kiosk/KioskGroceryTab'
 import { KeyboardProvider } from '@/components/keyboard/KeyboardProvider'
 
 type KioskTab = 'schedule' | 'projects' | 'grocery'
+type ScheduleViewMode = 'day' | 'week'
+
+const VIEW_MODE_KEY = 'kiosk_schedule_view_mode'
 
 export function KioskShell() {
   const { household, loading } = useHousehold()
   const [activeTab, setActiveTab] = useState<KioskTab>('schedule')
   const [now, setNow] = useState(() => new Date())
   const [selectedDate, setSelectedDate] = useState<DateTime | null>(null)
+  const [viewMode, setViewMode] = useState<ScheduleViewMode>(() => {
+    try {
+      return localStorage.getItem(VIEW_MODE_KEY) === 'week' ? 'week' : 'day'
+    } catch {
+      return 'day'
+    }
+  })
 
   useEffect(() => {
     const interval = setInterval(() => setNow(new Date()), 30_000)
     return () => clearInterval(interval)
   }, [])
+
+  useEffect(() => {
+    localStorage.setItem(VIEW_MODE_KEY, viewMode)
+  }, [viewMode])
 
   if (loading || !household) {
     return (
@@ -36,9 +50,16 @@ export function KioskShell() {
     <KioskProfileProvider>
       <KeyboardProvider>
         <div className="kiosk-root flex h-full flex-col overflow-hidden bg-kiosk-bg text-kiosk-text">
-          <KioskHeader now={now} selectedDate={effectiveSelectedDate} onSelectedDateChange={setSelectedDate} />
+          <KioskHeader
+            now={now}
+            selectedDate={effectiveSelectedDate}
+            onSelectedDateChange={setSelectedDate}
+            dateStep={viewMode}
+          />
           <div className="min-h-0 flex-1 overflow-hidden">
-            {activeTab === 'schedule' && <ScheduleViewer selectedDate={effectiveSelectedDate} />}
+            {activeTab === 'schedule' && (
+              <ScheduleViewer selectedDate={effectiveSelectedDate} viewMode={viewMode} onViewModeChange={setViewMode} />
+            )}
             {activeTab === 'projects' && <KioskProjectsTab />}
             {activeTab === 'grocery' && <KioskGroceryTab />}
           </div>
@@ -49,4 +70,4 @@ export function KioskShell() {
   )
 }
 
-export type { KioskTab }
+export type { KioskTab, ScheduleViewMode }

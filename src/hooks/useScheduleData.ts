@@ -31,18 +31,20 @@ function normalizeTitle(title: string): string {
   return title.trim().toLowerCase()
 }
 
-/** Loads a given day's events (Google-synced + app-created) for the
- * household and flattens them into per-profile columns, per PRD section 6.
- * `targetDate` defaults to "now" but the kiosk's date navigation can pass
- * any day to browse. */
+/** Loads events (Google-synced + app-created) for the household over
+ * `rangeDays` days starting at `targetDate`, and flattens them into
+ * per-profile columns, per PRD section 6. Defaults to a single day (the
+ * kiosk/mobile daily board); the weekly grid passes rangeDays: 7. */
 export function useScheduleData(
   householdId: string | null | undefined,
   timezone: string,
   profiles: Profile[],
-  targetDate: DateTime
+  targetDate: DateTime,
+  rangeDays = 1
 ) {
   const dayStart = targetDate.setZone(timezone).startOf('day')
-  const dayEnd = dayStart.plus({ days: 1 })
+  const dayEnd = dayStart.plus({ days: rangeDays })
+  const rangeKey = `${dayStart.toISODate()}:${rangeDays}`
 
   const calendarsQuery = useQuery({
     queryKey: ['calendars', householdId],
@@ -55,7 +57,7 @@ export function useScheduleData(
   })
 
   const eventsCacheQuery = useQuery({
-    queryKey: ['events_cache', householdId, dayStart.toISODate()],
+    queryKey: ['events_cache', householdId, rangeKey],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('events_cache')
@@ -71,7 +73,7 @@ export function useScheduleData(
   })
 
   const appEventsQuery = useQuery({
-    queryKey: ['app_events', householdId, dayStart.toISODate()],
+    queryKey: ['app_events', householdId, rangeKey],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('app_events')
@@ -101,8 +103,8 @@ export function useScheduleData(
     enabled: !!householdId
   })
 
-  useRealtimeTable('events_cache', householdId, ['events_cache', householdId, dayStart.toISODate()])
-  useRealtimeTable('app_events', householdId, ['app_events', householdId, dayStart.toISODate()])
+  useRealtimeTable('events_cache', householdId, ['events_cache', householdId, rangeKey])
+  useRealtimeTable('app_events', householdId, ['app_events', householdId, rangeKey])
   useRealtimeTable('hidden_calendar_events', householdId, ['hidden_calendar_events', householdId])
 
   const familyProfileIds = useMemo(
