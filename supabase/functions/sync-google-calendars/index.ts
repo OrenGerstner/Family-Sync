@@ -146,7 +146,7 @@ async function getGoogleAccessToken(clientId: string, clientSecret: string, refr
 // deno-lint-ignore no-explicit-any
 async function listGoogleEvents(accessToken: string, googleCalendarId: string): Promise<any[]> {
   const timeMin = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
-  const timeMax = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString()
+  const timeMax = new Date(Date.now() + 42 * 24 * 60 * 60 * 1000).toISOString()
   const url = new URL(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(googleCalendarId)}/events`)
   url.searchParams.set('timeMin', timeMin)
   url.searchParams.set('timeMax', timeMax)
