@@ -46,6 +46,35 @@ Deno.serve(async (req: Request) => {
         : { data: [] as { id: string; timezone: string }[] }
     const timezoneByHouseholdId = new Map((householdsForTz ?? []).map((h) => [h.id, h.timezone]))
 
+    // An activity created in the app gets pushed to Google by
+    // create-google-calendar-event, which stores the resulting
+    // google_event_id back on the app_events row. Without this guard, the
+    // very next sync pass here would read that same event straight back off
+    // Google and upsert it into events_cache too -- and useScheduleData
+    // renders app_events and events_cache rows as separate entries with no
+    // de-duplication between them, so the one real event would show twice
+    // on the schedule. app_events is the source of truth for anything it
+    // created, so those ids are skipped entirely on the way in here.
+    //
+    // Trade-off: an edit made directly on the Google Calendar side (not
+    // through family-sync) to one of these events won't be picked up, since
+    // it's never re-imported. Edits/deletes made through the app itself are
+    // unaffected -- they go through update/delete-google-calendar-event
+    // directly against app_events, not through this sync path.
+    const { data: appEvents } = await admin
+      .from('app_events')
+      .select('target_calendar_id, google_event_id, secondary_calendar_id, secondary_google_event_id')
+      .is('deleted_at', null)
+    const appOriginatedIdsByCalendar = new Map<string, Set<string>>()
+    for (const ev of appEvents ?? []) {
+      if (ev.target_calendar_id && ev.google_event_id) {
+        addToSetMap(appOriginatedIdsByCalendar, ev.target_calendar_id, ev.google_event_id)
+      }
+      if (ev.secondary_calendar_id && ev.secondary_google_event_id) {
+        addToSetMap(appOriginatedIdsByCalendar, ev.secondary_calendar_id, ev.secondary_google_event_id)
+      }
+    }
+
     const clientId = Deno.env.get('GOOGLE_CLIENT_ID')
     const clientSecret = Deno.env.get('GOOGLE_CLIENT_SECRET')
     const refreshToken = Deno.env.get('GOOGLE_REFRESH_TOKEN')
@@ -68,8 +97,10 @@ Deno.serve(async (req: Request) => {
       }
       try {
         const householdTimezone = timezoneByHouseholdId.get(calendar.household_id) ?? 'America/Chicago'
+        const knownAppEventIds = appOriginatedIdsByCalendar.get(calendar.id) ?? new Set<string>()
         const events = await listGoogleEvents(accessToken, calendar.google_calendar_id)
         for (const event of events) {
+          if (knownAppEventIds.has(event.id)) continue
           if (event.status === 'cancelled') {
             await admin
               .from('events_cache')
@@ -157,6 +188,12 @@ async function listGoogleEvents(accessToken: string, googleCalendarId: string): 
   if (!res.ok) throw new Error(`Google Calendar API error: ${await res.text()}`)
   const data = await res.json()
   return data.items ?? []
+}
+
+function addToSetMap(map: Map<string, Set<string>>, key: string, value: string) {
+  const set = map.get(key)
+  if (set) set.add(value)
+  else map.set(key, new Set([value]))
 }
 
 function json(body: unknown, status = 200) {
