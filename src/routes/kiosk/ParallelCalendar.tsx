@@ -205,7 +205,7 @@ export function ParallelCalendar({
         <EventDetailModal
           event={selectedEvent}
           source={source}
-          hiddenByProfileId={createdByProfileId}
+          actingProfileId={createdByProfileId}
           onClose={() => setSelectedEvent(null)}
         />
       )}

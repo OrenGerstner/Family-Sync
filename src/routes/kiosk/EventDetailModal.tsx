@@ -1,24 +1,26 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useHousehold } from '@/context/HouseholdContext'
 import { formatCompactTime } from '@/lib/timezone'
-import { useRetryAppEventSync, useDeleteAppEvent } from '@/hooks/useCreateAppEvent'
+import { useRetryAppEventSync, useDeleteAppEvent, useCreateAppEvent } from '@/hooks/useCreateAppEvent'
 import { useHideCalendarEvent } from '@/hooks/useHiddenCalendarEvents'
+import { useCalendars } from '@/hooks/useCalendars'
 import { AddActivityModal } from '@/components/AddActivityModal'
 import { Avatar } from '@/components/Avatar'
 import type { ScheduleEvent } from '@/hooks/useScheduleData'
-import type { EventSource, Profile } from '@/types/domain'
+import { isReferenceProfile, type ActivityType, type EventSource, type Profile } from '@/types/domain'
 
 export function EventDetailModal({
   event,
   source,
-  hiddenByProfileId,
+  actingProfileId,
   onClose
 }: {
   event: ScheduleEvent
   source: EventSource
-  /** Attribution for a Hide action -- the same profile id kiosk/mobile
-   * already pass as createdByProfileId elsewhere. */
-  hiddenByProfileId: string | null
+  /** Attribution for actions taken from here (Hide, Copy to calendar) --
+   * the same profile id kiosk/mobile already pass as createdByProfileId
+   * elsewhere. */
+  actingProfileId: string | null
   onClose: () => void
 }) {
   const { household, profiles } = useHousehold()
@@ -26,20 +28,39 @@ export function EventDetailModal({
   const owners = event.columnProfileIds
     .map((id) => profiles.find((p) => p.id === id))
     .filter((p): p is Profile => !!p)
+  const { calendars } = useCalendars(household!.id)
   const retrySync = useRetryAppEventSync()
   const deleteEvent = useDeleteAppEvent()
   const hideEvent = useHideCalendarEvent()
+  const createEvent = useCreateAppEvent()
   const [retrying, setRetrying] = useState(false)
   const [editing, setEditing] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [hiding, setHiding] = useState<'occurrence' | 'title' | null>(null)
   const [choosingHideScope, setChoosingHideScope] = useState(false)
+  const [choosingCopyTarget, setChoosingCopyTarget] = useState(false)
+  const [copyingCalendarId, setCopyingCalendarId] = useState<string | null>(null)
+  const [copiedCalendarIds, setCopiedCalendarIds] = useState<Set<string>>(new Set())
 
   const canManage = event.origin === 'app' && !!event.appEventId
 
+  // Copying only makes sense onto a real, syncable household calendar --
+  // never back onto another read-only reference feed (there'd be nothing to
+  // sync a copy into), and only ones an admin has actually mapped to Google
+  // (per AddActivityModal's "no activity should live app-only" policy).
+  const copyTargetCalendars = useMemo(() => {
+    const referenceProfileIds = new Set(profiles.filter(isReferenceProfile).map((p) => p.id))
+    return calendars.filter(
+      (c) =>
+        !!c.google_calendar_id &&
+        (c.calendar_type === 'family' || c.calendar_type === 'individual' || c.calendar_type === 'pet') &&
+        !(c.profile_id && referenceProfileIds.has(c.profile_id))
+    )
+  }, [calendars, profiles])
+
   async function handleHide(scope: 'occurrence' | 'title') {
-    if (!event.calendarId || !hiddenByProfileId) return
+    if (!event.calendarId || !actingProfileId) return
     setHiding(scope)
     try {
       await hideEvent.mutateAsync({
@@ -48,11 +69,42 @@ export function EventDetailModal({
         matchType: scope === 'occurrence' ? 'event' : 'title',
         googleEventId: scope === 'occurrence' ? event.googleEventId : undefined,
         title: event.title,
-        hiddenByProfileId
+        hiddenByProfileId: actingProfileId
       })
       onClose()
     } finally {
       setHiding(null)
+    }
+  }
+
+  async function handleCopy(calendarId: string) {
+    if (!actingProfileId) return
+    const calendar = copyTargetCalendars.find((c) => c.id === calendarId)
+    if (!calendar) return
+    setCopyingCalendarId(calendarId)
+    try {
+      const prefix = owners[0]?.display_name ?? 'GPFAA'
+      const activityType: ActivityType =
+        calendar.calendar_type === 'pet' ? 'pet' : calendar.calendar_type === 'individual' ? 'individual' : 'family'
+      await createEvent.mutateAsync({
+        householdId: household!.id,
+        title: `${prefix}: ${event.title}`,
+        description: event.description ?? null,
+        location: event.location,
+        activityType,
+        assignedProfileIds: calendar.profile_id ? [calendar.profile_id] : [],
+        targetCalendarId: calendar.id,
+        secondaryCalendarId: null,
+        startIso: event.startIso,
+        endIso: event.endIso,
+        timezone,
+        createdByProfileId: actingProfileId,
+        source,
+        attemptSync: true
+      })
+      setCopiedCalendarIds((prev) => new Set(prev).add(calendarId))
+    } finally {
+      setCopyingCalendarId(null)
     }
   }
 
@@ -109,14 +161,23 @@ export function EventDetailModal({
               </button>
             </div>
           )}
-          {event.hideable && hiddenByProfileId && (
-            <button
-              onClick={() => setChoosingHideScope(true)}
-              aria-label="Hide this event"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-kiosk-surfaceAlt text-kiosk-sm"
-            >
-              🙈
-            </button>
+          {event.hideable && actingProfileId && (
+            <div className="flex shrink-0 gap-1">
+              <button
+                onClick={() => setChoosingCopyTarget(true)}
+                aria-label="Copy to calendar"
+                className="flex h-7 w-7 items-center justify-center rounded-md bg-kiosk-surfaceAlt text-kiosk-sm"
+              >
+                📋
+              </button>
+              <button
+                onClick={() => setChoosingHideScope(true)}
+                aria-label="Hide this event"
+                className="flex h-7 w-7 items-center justify-center rounded-md bg-kiosk-surfaceAlt text-kiosk-sm"
+              >
+                🙈
+              </button>
+            </div>
           )}
         </div>
         <p className="mb-2 text-kiosk-sm text-kiosk-textMuted">
@@ -159,7 +220,41 @@ export function EventDetailModal({
           </div>
         )}
 
-        {choosingHideScope ? (
+        {choosingCopyTarget ? (
+          <div className="mb-3 rounded-md bg-kiosk-surfaceAlt p-2.5">
+            <p className="mb-2 text-kiosk-sm">Copy to which calendar?</p>
+            {copyTargetCalendars.length === 0 ? (
+              <p className="mb-2 text-kiosk-xs text-kiosk-textMuted">
+                No calendars are set up to copy into yet. Ask your admin to map one in Admin &gt; Calendar mapping.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {copyTargetCalendars.map((c) => {
+                  const copied = copiedCalendarIds.has(c.id)
+                  return (
+                    <button
+                      key={c.id}
+                      onClick={() => handleCopy(c.id)}
+                      disabled={copyingCalendarId !== null || copied}
+                      className={`rounded-md border py-1.5 text-kiosk-xs disabled:opacity-50 ${
+                        copied ? 'border-emerald-700 text-emerald-400' : 'border-kiosk-border'
+                      }`}
+                    >
+                      {copied ? `Copied to ${c.display_name} ✓` : copyingCalendarId === c.id ? 'Copying…' : c.display_name}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+            <button
+              onClick={() => setChoosingCopyTarget(false)}
+              disabled={copyingCalendarId !== null}
+              className="mt-1.5 w-full rounded-md py-1.5 text-kiosk-xs text-kiosk-textMuted"
+            >
+              Done
+            </button>
+          </div>
+        ) : choosingHideScope ? (
           <div className="mb-3 rounded-md bg-kiosk-surfaceAlt p-2.5">
             <p className="mb-2 text-kiosk-sm">Hide this from the schedule?</p>
             <div className="flex flex-col gap-1.5">
