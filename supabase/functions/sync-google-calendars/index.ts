@@ -87,12 +87,30 @@ Deno.serve(async (req: Request) => {
       })
     }
 
-    const accessToken = await getGoogleAccessToken(clientId, clientSecret, refreshToken)
-    const results: Array<{ calendar_id: string; status: string; error?: string }> = []
+    const householdIds = [...new Set((calendars ?? []).map((c) => c.household_id))]
+
+    let accessToken: string
+    try {
+      accessToken = await getGoogleAccessToken(clientId, clientSecret, refreshToken)
+    } catch (err) {
+      // An expired/revoked refresh token fails every calendar at once --
+      // record it so the kiosk shows the failure rather than a stale "Synced".
+      const message = err instanceof Error ? err.message : 'Unknown error'
+      await recordSyncOutcome(admin, householdIds, new Map(householdIds.map((id) => [id, [message]])))
+      return json({ error: message }, 502)
+    }
+
+    const results: Array<{ calendar_id: string; household_id: string; display_name: string; status: string; error?: string; events_fetched?: number }> = []
 
     for (const calendar of calendars ?? []) {
       if (!calendar.google_calendar_id) {
-        results.push({ calendar_id: calendar.id, status: 'skipped', error: 'No google_calendar_id mapped' })
+        results.push({
+          calendar_id: calendar.id,
+          household_id: calendar.household_id,
+          display_name: calendar.display_name,
+          status: 'skipped',
+          error: 'No google_calendar_id mapped'
+        })
         continue
       }
       try {
@@ -102,12 +120,13 @@ Deno.serve(async (req: Request) => {
         for (const event of events) {
           if (knownAppEventIds.has(event.id)) continue
           if (event.status === 'cancelled') {
-            await admin
+            const { error: cancelError } = await admin
               .from('events_cache')
               .update({ status: 'cancelled' })
               .eq('household_id', calendar.household_id)
               .eq('calendar_id', calendar.id)
               .eq('google_event_id', event.id)
+            if (cancelError) throw new Error(`Failed to mark event cancelled: ${cancelError.message}`)
             continue
           }
           const isAllDay = !event.start?.dateTime
@@ -122,7 +141,7 @@ Deno.serve(async (req: Request) => {
             ? DateTime.fromISO(end, { zone: householdTimezone }).startOf('day').toUTC().toISO()
             : new Date(end).toISOString()
 
-          await admin.from('events_cache').upsert(
+          const { error: upsertError } = await admin.from('events_cache').upsert(
             {
               household_id: calendar.household_id,
               profile_id: calendar.profile_id,
@@ -140,19 +159,34 @@ Deno.serve(async (req: Request) => {
             },
             { onConflict: 'household_id,calendar_id,google_event_id' }
           )
+          if (upsertError) throw new Error(`Failed to save event "${event.summary ?? event.id}": ${upsertError.message}`)
         }
-        results.push({ calendar_id: calendar.id, status: 'synced' })
+        results.push({
+          calendar_id: calendar.id,
+          household_id: calendar.household_id,
+          display_name: calendar.display_name,
+          status: 'synced',
+          events_fetched: events.length
+        })
       } catch (err) {
-        results.push({ calendar_id: calendar.id, status: 'failed', error: err instanceof Error ? err.message : 'Unknown error' })
+        results.push({
+          calendar_id: calendar.id,
+          household_id: calendar.household_id,
+          display_name: calendar.display_name,
+          status: 'failed',
+          error: err instanceof Error ? err.message : 'Unknown error'
+        })
       }
     }
 
-    const householdIds = [...new Set((calendars ?? []).map((c) => c.household_id))]
-    if (householdIds.length > 0) {
-      await admin.from('households').update({ last_synced_at: new Date().toISOString() }).in('id', householdIds)
+    const failuresByHousehold = new Map<string, string[]>(householdIds.map((id) => [id, []]))
+    for (const r of results) {
+      if (r.status === 'failed') failuresByHousehold.get(r.household_id)?.push(`${r.display_name}: ${r.error}`)
     }
+    await recordSyncOutcome(admin, householdIds, failuresByHousehold)
 
-    return json({ status: 'completed', results, synced_at: new Date().toISOString() })
+    const anyFailed = results.some((r) => r.status === 'failed')
+    return json({ status: anyFailed ? 'completed_with_errors' : 'completed', results, synced_at: new Date().toISOString() })
   } catch (err) {
     return json({ error: err instanceof Error ? err.message : 'Unknown error' }, 500)
   }
@@ -174,20 +208,59 @@ async function getGoogleAccessToken(clientId: string, clientSecret: string, refr
   return data.access_token
 }
 
+// Google pages events.list results (250 per page by default, 2500 max).
+// Only reading the first page silently dropped everything past it on busy
+// calendars, so this follows nextPageToken until the window is exhausted.
+const MAX_PAGES = 20
+
 // deno-lint-ignore no-explicit-any
 async function listGoogleEvents(accessToken: string, googleCalendarId: string): Promise<any[]> {
   const timeMin = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
   const timeMax = new Date(Date.now() + 42 * 24 * 60 * 60 * 1000).toISOString()
-  const url = new URL(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(googleCalendarId)}/events`)
-  url.searchParams.set('timeMin', timeMin)
-  url.searchParams.set('timeMax', timeMax)
-  url.searchParams.set('singleEvents', 'true')
-  url.searchParams.set('showDeleted', 'true')
+  // deno-lint-ignore no-explicit-any
+  const items: any[] = []
+  let pageToken: string | undefined
 
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } })
-  if (!res.ok) throw new Error(`Google Calendar API error: ${await res.text()}`)
-  const data = await res.json()
-  return data.items ?? []
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const url = new URL(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(googleCalendarId)}/events`)
+    url.searchParams.set('timeMin', timeMin)
+    url.searchParams.set('timeMax', timeMax)
+    url.searchParams.set('singleEvents', 'true')
+    url.searchParams.set('showDeleted', 'true')
+    url.searchParams.set('maxResults', '2500')
+    if (pageToken) url.searchParams.set('pageToken', pageToken)
+
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } })
+    if (!res.ok) throw new Error(`Google Calendar API error: ${await res.text()}`)
+    const data = await res.json()
+    items.push(...(data.items ?? []))
+    pageToken = data.nextPageToken
+    if (!pageToken) return items
+  }
+
+  // Better to fail loudly than to report a partial sync as complete.
+  throw new Error(`Google Calendar returned more than ${MAX_PAGES} pages of events; sync aborted`)
+}
+
+/** Writes the latest attempt's outcome per household. last_synced_at only
+ * advances on a fully successful sync, so it always means "data is current
+ * as of this time". */
+async function recordSyncOutcome(
+  // deno-lint-ignore no-explicit-any
+  admin: any,
+  householdIds: string[],
+  failuresByHousehold: Map<string, string[]>
+) {
+  const now = new Date().toISOString()
+  for (const householdId of householdIds) {
+    const failures = failuresByHousehold.get(householdId) ?? []
+    const update =
+      failures.length === 0
+        ? { last_synced_at: now, last_sync_attempt_at: now, last_sync_status: 'ok', last_sync_error: null }
+        : { last_sync_attempt_at: now, last_sync_status: 'failed', last_sync_error: failures.join('\n').slice(0, 2000) }
+    const { error } = await admin.from('households').update(update).eq('id', householdId)
+    if (error) console.error(`Failed to record sync outcome for household ${householdId}: ${error.message}`)
+  }
 }
 
 function addToSetMap(map: Map<string, Set<string>>, key: string, value: string) {

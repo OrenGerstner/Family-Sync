@@ -435,6 +435,9 @@ export type Database = {
           id: string
           kiosk_pin_hash: string | null
           kiosk_write_protection: string
+          last_sync_attempt_at: string | null
+          last_sync_error: string | null
+          last_sync_status: string | null
           last_synced_at: string | null
           name: string
           timezone: string
@@ -446,6 +449,9 @@ export type Database = {
           id?: string
           kiosk_pin_hash?: string | null
           kiosk_write_protection?: string
+          last_sync_attempt_at?: string | null
+          last_sync_error?: string | null
+          last_sync_status?: string | null
           last_synced_at?: string | null
           name: string
           timezone?: string
@@ -457,6 +463,9 @@ export type Database = {
           id?: string
           kiosk_pin_hash?: string | null
           kiosk_write_protection?: string
+          last_sync_attempt_at?: string | null
+          last_sync_error?: string | null
+          last_sync_status?: string | null
           last_synced_at?: string | null
           name?: string
           timezone?: string
