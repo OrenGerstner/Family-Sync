@@ -203,7 +203,7 @@ export function ParallelCalendar({
 
       {selectedEvent && (
         <EventDetailModal
-          event={selectedEvent}
+          event={events.find((e) => e.id === selectedEvent.id) ?? selectedEvent}
           source={source}
           actingProfileId={createdByProfileId}
           onClose={() => setSelectedEvent(null)}
