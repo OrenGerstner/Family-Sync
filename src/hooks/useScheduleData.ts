@@ -129,9 +129,21 @@ export function useScheduleData(
     const hiddenByTitleKey = new Set(
       hiddenEvents.filter((h) => h.match_type === 'title').map((h) => `${h.calendar_id}:${normalizeTitle(h.title!)}`)
     )
+    // Google events that an app_events row created; the app_events row is
+    // rendered instead, so any cached copy of the same event is skipped.
+    const appOwnedEventKeys = new Set<string>()
+    for (const row of appEventsQuery.data ?? []) {
+      if (row.target_calendar_id && row.google_event_id) {
+        appOwnedEventKeys.add(`${row.target_calendar_id}:${row.google_event_id}`)
+      }
+      if (row.secondary_calendar_id && row.secondary_google_event_id) {
+        appOwnedEventKeys.add(`${row.secondary_calendar_id}:${row.secondary_google_event_id}`)
+      }
+    }
     const result: ScheduleEvent[] = []
 
     for (const row of eventsCacheQuery.data ?? []) {
+      if (appOwnedEventKeys.has(`${row.calendar_id}:${row.google_event_id}`)) continue
       if (hiddenByEventKey.has(`${row.calendar_id}:${row.google_event_id}`)) continue
       if (hiddenByTitleKey.has(`${row.calendar_id}:${normalizeTitle(row.title)}`)) continue
 

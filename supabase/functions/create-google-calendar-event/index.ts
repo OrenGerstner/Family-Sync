@@ -7,6 +7,10 @@
 // calendar and the accompanying human's calendar both need the event, and
 // a failure on one side shouldn't block the other.
 //
+// Also handles re-invocation after an edit: if a slot already has a Google
+// event id, it PATCHes in place instead of creating a duplicate -- so this
+// one function covers both the original "create" and "edit" cases per slot.
+//
 // Google Calendar credentials (GOOGLE_CLIENT_ID/SECRET/REFRESH_TOKEN) are not
 // configured yet for this household -- see PRD section 22. Until they are
 // set as Edge Function secrets, this function safely no-ops: it marks the
@@ -129,24 +133,9 @@ async function syncSlot(admin: any, appEvent: AppEventRow, slot: 'primary' | 'se
       .update({ [syncStatusField]: 'synced', [googleEventIdField]: googleEvent.id, [lastErrorField]: null })
       .eq('id', appEvent.id)
 
-    await admin.from('events_cache').upsert(
-      {
-        household_id: appEvent.household_id,
-        profile_id: null,
-        calendar_id: calendar.id,
-        google_event_id: googleEvent.id,
-        title: appEvent.title,
-        description: appEvent.description,
-        location: appEvent.location,
-        start_time: appEvent.start_time,
-        end_time: appEvent.end_time,
-        timezone: appEvent.timezone,
-        is_all_day: false,
-        status: 'confirmed',
-        source_updated_at: new Date().toISOString()
-      },
-      { onConflict: 'household_id,calendar_id,google_event_id' }
-    )
+    // Deliberately no events_cache write here: app_events is the source of
+    // truth for app-created activities, and useScheduleData renders both
+    // tables, so a cache copy would show the same event twice.
 
     return { status: 'synced', google_event_id: googleEvent.id }
   } catch (err) {
